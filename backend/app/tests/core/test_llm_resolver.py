@@ -167,3 +167,26 @@ def test_key_preference_api_endpoints(client, auth_headers):
         headers=auth_headers
     )
     assert invalid_res.status_code == 400
+
+
+def test_resolve_use_workspace_only_reports_clear_error_when_only_personal_exists():
+    """USE_WORKSPACE_ONLY with no workspace key must still skip personal key and explain why."""
+    mock_user_id = "test-user-ws-only-missing-006"
+    mock_ws_id = "test-ws-006"
+
+    with get_db_session() as session:
+        cursor = session.conn.cursor()
+        cursor.execute("INSERT OR REPLACE INTO workspaces (id, name) VALUES (?, ?);", (mock_ws_id, mock_ws_id))
+        cursor.execute(
+            "INSERT OR REPLACE INTO users (id, email, password_hash, llm_key_preference) VALUES (?, ?, ?, ?);",
+            (mock_user_id, "user6@test.com", "mock_hash", "USE_WORKSPACE_ONLY"),
+        )
+        encrypted_personal = encrypt_api_key("sk-personal-ignored-666")
+        cursor.execute(
+            "INSERT OR REPLACE INTO user_llm_credentials (id, user_id, provider, api_key_encrypted) VALUES (?, ?, ?, ?);",
+            ("cred-6", mock_user_id, "openai", encrypted_personal),
+        )
+        session.conn.commit()
+
+    with pytest.raises(ValueError, match="Workspace Keys Only"):
+        resolve_llm_credentials(mock_user_id, mock_ws_id, provider="openai")

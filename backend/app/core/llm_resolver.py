@@ -55,6 +55,8 @@ def resolve_llm_credentials(
                 key_preference = getattr(user_row, "llm_key_preference", None) or "USE_PERSONAL_IF_AVAILABLE"
 
         decryption_error: Optional[str] = None
+        lookup_error: Optional[str] = None
+        db_conn = getattr(session, "conn", None)
 
         # -------------------------------------------------------------
         # STAGE 1: Personal Key Override (from user_llm_credentials DB)
@@ -62,7 +64,7 @@ def resolve_llm_credentials(
         if user_id and key_preference != "USE_WORKSPACE_ONLY":
             try:
                 from app.core.llm_credentials import get_user_llm_credentials_for_provider
-                user_cred = get_user_llm_credentials_for_provider(user_id, provider_clean)
+                user_cred = get_user_llm_credentials_for_provider(user_id, provider_clean, conn=db_conn)
                 if user_cred and user_cred.api_key and user_cred.api_key.strip():
                     return ResolvedLLMCredentials(
                         api_key=user_cred.api_key.strip(),
@@ -78,6 +80,8 @@ def resolve_llm_credentials(
                         f"Saved personal API key for provider '{provider_clean}' could not be decrypted. "
                         "Please re-enter and save it in Settings."
                     )
+                else:
+                    lookup_error = f"Database error reading personal '{provider_clean}' key: {type(e).__name__}: {e}"
 
         # -------------------------------------------------------------
         # STAGE 2: Workspace Admin Shared Key (from workspace_llm_credentials DB)
@@ -103,9 +107,33 @@ def resolve_llm_credentials(
                         f"Saved workspace API key for provider '{provider_clean}' could not be decrypted. "
                         "Please re-enter and save it in Settings."
                     )
+                elif not lookup_error:
+                    lookup_error = f"Database error reading workspace '{provider_clean}' key: {type(e).__name__}: {e}"
+
+        if key_preference == "USE_WORKSPACE_ONLY" and user_id:
+            try:
+                from app.core.llm_credentials import get_user_llm_credentials_for_provider
+                personal_cred = get_user_llm_credentials_for_provider(user_id, provider_clean, conn=db_conn)
+                if personal_cred and personal_cred.api_key and personal_cred.api_key.strip():
+                    raise ValueError(
+                        f"No valid API key configured for provider '{provider_clean}' in workspace "
+                        f"'{workspace_id or 'active'}'. Your API Key Scope Preference is set to "
+                        "'Workspace Keys Only', so your saved personal key was skipped — add a workspace "
+                        "key or switch preference in Settings."
+                    )
+            except ValueError as pref_exc:
+                if "Workspace Keys Only" in str(pref_exc):
+                    raise
+            except Exception:
+                pass
 
     if decryption_error:
         raise ValueError(decryption_error)
+
+    if lookup_error:
+        raise ValueError(
+            f"No valid API key configured for provider '{provider_clean}' ({lookup_error})."
+        )
 
     # No server environment fallback! Pure BYOK architecture.
     raise ValueError(

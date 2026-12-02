@@ -4,7 +4,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
+from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, Field
@@ -274,7 +276,7 @@ def get_user_llm_credentials(user_id: str | None) -> UserLLMCredentials | None:
     )
 
 
-def get_user_llm_credentials_for_provider(user_id: str, provider: str) -> UserLLMCredentials | None:
+def get_user_llm_credentials_for_provider(user_id: str, provider: str, *, conn: Any = None) -> UserLLMCredentials | None:
     """Fetch saved credentials for a *specific* provider, regardless of the user's active provider.
 
     Used by the three-provider routing in registry.py so that, e.g., an OpenRouter key can be
@@ -288,8 +290,8 @@ def get_user_llm_credentials_for_provider(user_id: str, provider: str) -> UserLL
     if provider not in SUPPORTED_LLM_PROVIDERS:
         return None
 
-    with get_db_conn() as conn:
-        cursor = conn.cursor()
+    with (nullcontext(conn) if conn is not None else get_db_conn()) as db_conn:
+        cursor = db_conn.cursor()
         cursor.execute(
             _query("SELECT api_key_encrypted, model, base_url FROM user_llm_credentials WHERE user_id = ? AND provider = ?"),
             (user_id, provider)
@@ -298,11 +300,31 @@ def get_user_llm_credentials_for_provider(user_id: str, provider: str) -> UserLL
 
     if not row:
         # Check users table legacy column once if not yet in user_llm_credentials
-        from app.repositories import get_db_session
-        with get_db_session() as session:
-            user_row = session.users.get_by_id(user_id)
+        if conn is not None:
+            cursor = conn.cursor()
+            cursor.execute(
+                _query("SELECT llm_provider, llm_api_key_encrypted, llm_model, llm_base_url FROM users WHERE id = ?"),
+                (user_id,),
+            )
+            u_row = cursor.fetchone()
+            if isinstance(u_row, dict):
+                user_row = u_row
+            elif u_row:
+                user_row = {
+                    "llm_provider": u_row[0],
+                    "llm_api_key_encrypted": u_row[1],
+                    "llm_model": u_row[2],
+                    "llm_base_url": u_row[3],
+                }
+            else:
+                user_row = None
+        else:
+            from app.repositories import get_db_session
+            with get_db_session() as session:
+                user_row = session.users.get_by_id(user_id)
         if user_row and user_row.get("llm_api_key_encrypted"):
-            _migrate_legacy_credentials(user_id)
+            if conn is None:
+                _migrate_legacy_credentials(user_id)
             user_provider = (user_row.get("llm_provider") or "").strip().lower()
             if user_provider == provider:
                 api_key_encrypted = user_row.get("llm_api_key_encrypted")
@@ -457,24 +479,20 @@ def update_user_llm_credentials(user_id: str, payload: LLMCredentialsUpdate) -> 
                 """),
                 (str(uuid.uuid4()), user_id, provider, encrypted_api_key, model, base_url)
             )
+        cursor.execute(
+            _query("SELECT api_key_encrypted FROM user_llm_credentials WHERE user_id = ? AND provider = ?"),
+            (user_id, provider)
+        )
+        key_row = cursor.fetchone()
+        if key_row:
+            active_key = key_row.get("api_key_encrypted") if isinstance(key_row, dict) else key_row[0]
+        else:
+            active_key = None
         conn.commit()
 
     # 2. Update active provider in users table
     from app.repositories import get_db_session
     with get_db_session() as session:
-        # Get final encrypted key for active provider to copy to users row
-        with get_db_conn() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                _query("SELECT api_key_encrypted FROM user_llm_credentials WHERE user_id = ? AND provider = ?"),
-                (user_id, provider)
-            )
-            key_row = cursor.fetchone()
-            if key_row:
-                active_key = key_row.get("api_key_encrypted") if isinstance(key_row, dict) else key_row[0]
-            else:
-                active_key = None
-
         session.users.update(user_id, {
             "llm_provider": provider,
             "llm_model": model,

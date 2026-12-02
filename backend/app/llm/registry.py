@@ -645,8 +645,10 @@ def _resolve_key_with_base_url(
             if resolved.api_key:
                 return resolved.api_key, resolved.base_url, None
         except ValueError as exc:
-            if "decrypt" in str(exc).lower():
-                decrypt_error = str(exc)
+            msg = str(exc)
+            low = msg.lower()
+            if "decrypt" in low or "workspace keys only" in low or "database error" in low:
+                decrypt_error = msg
         except Exception as exc:
             logger.warning("Unexpected error resolving %s credentials: %s", provider, exc)
 

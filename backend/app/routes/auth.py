@@ -1258,6 +1258,7 @@ def update_user_key_preference(payload: KeyPreferenceRequest, current_user: Curr
                     cursor.execute("UPDATE users SET llm_key_preference = %s WHERE id = %s;", (pref, current_user.id))
                 else:
                     cursor.execute("UPDATE users SET llm_key_preference = ? WHERE id = ?;", (pref, current_user.id))
+                session.commit()
         except Exception as e:
             logger.error(f"Failed to update key preference: {e}")
             raise HTTPException(status_code=500, detail="Failed to save preference")
@@ -1356,6 +1357,7 @@ def verify_and_save_workspace_llm_credential(workspace_id: str, payload: Workspa
                         """,
                         (c_id, ws_id, provider, encrypted, payload.model, payload.base_url)
                     )
+                session.commit()
         except Exception as e:
             logger.error(f"Failed to save workspace credential: {e}")
             raise HTTPException(status_code=500, detail="Failed to save workspace credential")

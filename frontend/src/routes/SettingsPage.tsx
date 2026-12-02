@@ -386,7 +386,7 @@ export function SettingsPage() {
     : 0;
 
   return (
-    <div className="workspace-layout flex h-screen bg-background text-foreground overflow-hidden">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 bg-background text-foreground overflow-hidden">
       <WorkspaceNavigation />
       
       <div className="flex-1 flex flex-col overflow-y-auto w-full">

@@ -1591,17 +1591,17 @@ export function ModelEvaluationPage() {
   );
 
   return (
-    <div className="workspace-layout flex h-screen w-screen overflow-hidden bg-background text-foreground animate-fade-in">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 overflow-hidden bg-background text-foreground animate-fade-in">
       <WorkspaceNavigation />
 
       {/* Main Container */}
-      <main className="flex-1 flex flex-col h-full overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         
         {/* Detail View Router */}
         {campaign ? (
           <div className="flex flex-col h-full overflow-hidden">
             {/* Header Detail Dashboard */}
-            <div className="border-b border-border bg-card px-8 py-5 flex items-center justify-between z-10 shadow-sm">
+            <div className="z-10 flex flex-col items-stretch justify-between gap-4 border-b border-border bg-card px-4 py-4 shadow-sm sm:flex-row sm:items-center sm:px-8 sm:py-5">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <Button variant="ghost" size="sm" onClick={() => navigate("/campaigns")} className="text-xs h-6 px-1.5 gap-1 text-muted-foreground hover:text-primary">
@@ -1611,11 +1611,11 @@ export function ModelEvaluationPage() {
                     Model Evaluation Run
                   </span>
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">{campaign.name}</h1>
+                <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">{campaign.name}</h1>
                 <p className="text-xs text-muted-foreground line-clamp-1">{campaign.description}</p>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <input
                   type="file"
                   multiple
@@ -1689,7 +1689,7 @@ export function ModelEvaluationPage() {
                     setShowLinkWorkflowDialog(true);
                   }}
                   disabled={Boolean(campaign?.workflow_id)}
-                  className={`gap-1.5 text-xs ${campaign?.workflow_id ? "text-violet-600 border-violet-300 bg-violet-50 opacity-100 disabled:opacity-100" : "text-muted-foreground border-muted hover:bg-muted/30"}`}
+                  className={`gap-1.5 text-xs ${campaign?.workflow_id ? "text-primary border-primary/30 bg-primary/5 opacity-100 disabled:opacity-100" : "text-muted-foreground border-muted hover:bg-muted/30"}`}
                 >
                   ⚡ {campaign?.workflow_id ? "Workflow Locked" : "Link Workflow"}
                 </Button>
@@ -1718,7 +1718,7 @@ export function ModelEvaluationPage() {
                 </div>
               )}
 
-              <div className={`rounded-xl border p-4 text-xs ${campaign.workflow_id ? "border-violet-200 bg-violet-50/70" : "border-amber-200 bg-amber-50/70"}`}>
+              <div className={`rounded-xl border p-4 text-xs ${campaign.workflow_id ? "border-primary/20 bg-primary/5" : "border-amber-500/30 bg-amber-500/10"}`}>
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <div className="font-bold uppercase tracking-wide text-[11px] mb-1">
@@ -1731,7 +1731,7 @@ export function ModelEvaluationPage() {
                     </p>
                   </div>
                   {campaign.workflow_id && (
-                    <div className="shrink-0 rounded-full bg-violet-100 px-3 py-1 font-semibold text-violet-700">
+                    <div className="shrink-0 rounded-full bg-primary/10 px-3 py-1 font-semibold text-primary">
                       Workflow attached
                     </div>
                   )}
@@ -1776,7 +1776,7 @@ export function ModelEvaluationPage() {
               </div>
 
               {parsedBenchmark && benchmarkCoverage && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs">
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs">
                   <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                       <div className="font-bold uppercase tracking-wide text-[11px] text-emerald-700">Benchmark mode active</div>
@@ -1785,13 +1785,13 @@ export function ModelEvaluationPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2 text-[11px]">
-                      <span className="rounded-full border border-emerald-200 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
+                      <span className="rounded-full border border-emerald-500/30 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
                         Identifier: {benchmarkIdentifierHeader}
                       </span>
-                      <span className="rounded-full border border-emerald-200 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
+                      <span className="rounded-full border border-emerald-500/30 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
                         Mapped columns: {benchmarkMappings.filter((mapping) => mapping.targetKeys.length > 0).length}
                       </span>
-                      <span className="rounded-full border border-emerald-200 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
+                      <span className="rounded-full border border-emerald-500/30 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
                         Unmatched files: {benchmarkCoverage.unmatchedDocuments}
                       </span>
                     </div>
@@ -2599,8 +2599,8 @@ export function ModelEvaluationPage() {
           </div>
         ) : (
           /* List View Evaluation dashboards */
-          <div className="flex-1 flex flex-col h-full overflow-y-auto p-8 max-w-7xl mx-auto w-full">
-            <div className="flex justify-between items-center mb-8 border-b pb-6 border-border/40">
+          <div className="mx-auto flex h-full w-full max-w-7xl flex-1 flex-col overflow-y-auto p-4 sm:p-8">
+            <div className="mb-6 flex flex-col items-start justify-between gap-4 border-b border-border/40 pb-5 sm:mb-8 sm:flex-row sm:items-center sm:pb-6">
               <div>
                 <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
                   Workflow Evaluation Dashboard
@@ -2844,12 +2844,12 @@ export function ModelEvaluationPage() {
                           key={wf.id}
                           type="button"
                           onClick={() => setCreateWorkflowId(isSelected ? "" : wf.id)}
-                          className={`w-full rounded-lg border p-3 text-left transition-all ${isSelected ? "border-violet-400 bg-violet-50 shadow-sm" : "border-border hover:border-violet-200 hover:bg-muted/20"}`}
+                          className={`w-full rounded-lg border p-3 text-left transition-all ${isSelected ? "border-primary/40 bg-primary/5 shadow-sm" : "border-border hover:border-primary/20 hover:bg-muted/20"}`}
                         >
                           <div className="flex items-center justify-between gap-3">
                             <span className="text-xs font-semibold">{wf.name}</span>
                             {isSelected && (
-                              <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">Attached</span>
+                              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">Attached</span>
                             )}
                           </div>
                           {wf.description && (
@@ -3008,11 +3008,11 @@ export function ModelEvaluationPage() {
               </div>
 
               {workflowStrategies.length > 0 && (
-                <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-4">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-violet-700">Detected workflow strategies</div>
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-primary">Detected workflow strategies</div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {workflowStrategies.map((strategy) => (
-                      <span key={strategy.id} className="rounded-full border border-violet-200 bg-card/90 px-3 py-1 text-[11px] font-semibold text-violet-700">
+                      <span key={strategy.id} className="rounded-full border border-primary/20 bg-card/90 px-3 py-1 text-[11px] font-semibold text-primary">
                         {strategy.label} {"->"} {strategy.rankKey}
                       </span>
                     ))}
@@ -3154,10 +3154,10 @@ export function ModelEvaluationPage() {
               </p>
 
               {campaign?.workflow_id && (
-                <div className="flex items-center justify-between border border-violet-200 bg-violet-50 rounded-lg px-3 py-2">
+                <div className="flex items-center justify-between border border-primary/20 bg-primary/5 rounded-lg px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-violet-700">Currently linked:</span>
-                    <span className="text-xs text-violet-600 font-mono">{workflows.find((w: any) => w.id === campaign.workflow_id)?.name || campaign.workflow_id}</span>
+                    <span className="text-xs font-bold text-primary">Currently linked:</span>
+                    <span className="text-xs text-primary font-mono">{workflows.find((w: any) => w.id === campaign.workflow_id)?.name || campaign.workflow_id}</span>
                   </div>
                   <button
                     type="button"
@@ -3181,12 +3181,12 @@ export function ModelEvaluationPage() {
                       <div
                         key={wf.id}
                         onClick={() => setSelectedWorkflowId(selectedWorkflowId === wf.id ? "" : wf.id)}
-                        className={`border rounded-lg p-3 cursor-pointer transition-all ${selectedWorkflowId === wf.id ? "border-violet-400 bg-violet-50 shadow-sm" : "border-border hover:border-violet-200 hover:bg-muted/20"}`}
+                        className={`border rounded-lg p-3 cursor-pointer transition-all ${selectedWorkflowId === wf.id ? "border-primary/40 bg-primary/5 shadow-sm" : "border-border hover:border-primary/20 hover:bg-muted/20"}`}
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-semibold">{wf.name}</span>
                           {selectedWorkflowId === wf.id && (
-                            <span className="text-[10px] text-violet-700 font-bold bg-violet-100 px-2 py-0.5 rounded-full">Selected</span>
+                            <span className="text-[10px] text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-full">Selected</span>
                           )}
                         </div>
                         {wf.description && (

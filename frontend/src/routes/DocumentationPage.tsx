@@ -44,7 +44,7 @@ export function DocumentationPage() {
   };
 
   return (
-    <div className="workspace-layout flex h-screen w-full bg-background text-foreground overflow-hidden">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 bg-background text-foreground overflow-hidden">
       <WorkspaceNavigation />
 
       <main className="flex-1 flex flex-col h-full min-w-0 overflow-y-auto">

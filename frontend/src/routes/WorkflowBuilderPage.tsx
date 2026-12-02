@@ -443,14 +443,14 @@ function WorkflowBuilderPageInner() {
 
   if (loading || !workflow) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center">
         <Loader2 className="animate-spin text-primary" size={24} />
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background">
       {/* Top Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b bg-card px-4">
         <div className="flex min-w-0 items-center gap-3">

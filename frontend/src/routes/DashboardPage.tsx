@@ -1024,7 +1024,7 @@ export function DashboardView({ hideSidebar = false }: { hideSidebar?: boolean }
   const allFolders = getFolderPaths(buildTree(documents, virtualFolders));
 
   return (
-    <div className={cn("flex h-screen w-full overflow-hidden bg-background text-foreground", !hideSidebar && "workspace-layout")}>
+    <div className={cn("flex h-dvh w-full min-w-0 overflow-hidden bg-background text-foreground", !hideSidebar && "workspace-layout")}>
       {!hideSidebar && <WorkspaceNavigation />}
       <div ref={containerRef} className="flex-1 flex h-full relative overflow-hidden">
         {/* Transparent Overlay during resizing to block iframe focus capture */}

@@ -344,7 +344,7 @@ export function DashboardListPage() {
     : campaigns;
 
   return (
-    <div className="workspace-layout flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 overflow-hidden bg-background text-foreground">
       <WorkspaceNavigation />
 
       <main className="min-w-0 flex-1 overflow-y-auto">

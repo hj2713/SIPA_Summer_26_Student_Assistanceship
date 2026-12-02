@@ -1607,13 +1607,13 @@ export function DashboardDetailPage() {
   const pending = statusSummary.pending;
 
   return (
-    <div className="workspace-layout flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 overflow-hidden bg-background text-foreground">
       <WorkspaceNavigation />
 
-      <main className="flex-1 flex flex-col h-full overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Detail Page Header */}
-        <div className="border-b border-border bg-card px-6 py-4 flex justify-between items-center shadow-sm">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-3 border-b border-border bg-card px-3 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4">
+          <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
             <Button 
               variant="ghost" 
               size="icon" 
@@ -1624,7 +1624,7 @@ export function DashboardDetailPage() {
             </Button>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold tracking-tight text-foreground">{campaign?.name}</h2>
+                <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">{campaign?.name}</h2>
                 <Button 
                   variant="outline" 
                   size="sm" 
@@ -1663,7 +1663,7 @@ export function DashboardDetailPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end sm:gap-3">
             {/* Export, Benchmark & Chat triggers */}
             {isWorkflowDashboard && (
               <Button
@@ -1724,10 +1724,10 @@ export function DashboardDetailPage() {
 
         {/* Dashboard Progress Banner */}
         {total > 0 && (
-          <div className="px-6 py-2.5 bg-stone-100/90 border-b border-border flex justify-between items-center text-xs text-foreground">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-col gap-2 border-b border-border bg-muted/70 px-3 py-2.5 text-xs text-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <span className="font-semibold text-muted-foreground">Sequential Coding Progress:</span>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="flex items-center gap-1 font-medium"><CheckCircle size={12} className="text-emerald-600" /> Completed: {completed}/{total}</span>
                 {processing > 0 && <span className="flex items-center gap-1 text-primary font-medium"><Loader2 size={12} className="animate-spin" /> Processing: {processing}</span>}
                 {pending > 0 && <span className="flex items-center gap-1 text-[#E6AA4C] font-medium"><Loader2 size={12} /> Pending: {pending}</span>}
@@ -1931,12 +1931,12 @@ export function DashboardDetailPage() {
 
 
         {/* Middle Work Area */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* Main Grid Spreadsheet */}
-          <div className="flex-1 flex flex-col overflow-hidden p-6">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden p-3 sm:p-6">
             
             {/* Inner Dashboard Action Bar */}
-            <div className="flex justify-between items-center mb-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-bold text-sm tracking-wide text-muted-foreground uppercase">Dataset Spreadsheet</h3>
               
               <div className="flex gap-2 items-center">
@@ -2626,7 +2626,7 @@ export function DashboardDetailPage() {
 
           {/* Right Panel: Side Tab Drawer (Preview or Chat) */}
           {rightPanel !== "none" && (
-            <div className="w-[420px] border-l bg-card flex flex-col h-full shadow-lg relative animate-in slide-in-from-right duration-250">
+            <div className="absolute inset-0 z-20 flex h-full w-full flex-col border-l bg-card shadow-lg md:relative md:inset-auto md:z-auto md:h-full md:w-[420px] md:shrink-0">
               
               {/* Tab Header bar */}
               <div className="border-b px-4 py-3 bg-muted/30 flex justify-between items-center">

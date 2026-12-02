@@ -868,7 +868,7 @@ export function DocumentsPage() {
   const globalFailedDocs = documents.filter((d) => d.status === "failed");
 
   return (
-    <div className="workspace-layout flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 overflow-hidden bg-background text-foreground">
       <WorkspaceNavigation />
       <div className="flex-1 flex flex-col overflow-hidden">
         <HeaderBar title="Law corpus" description="Upload and manage the statutes used in your research." />

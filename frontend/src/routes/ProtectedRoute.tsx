@@ -11,7 +11,7 @@ export function ProtectedRoute() {
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center">
         <Skeleton className="h-8 w-48" />
       </div>
     );

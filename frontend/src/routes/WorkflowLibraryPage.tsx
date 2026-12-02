@@ -326,7 +326,7 @@ export function WorkflowLibraryPage() {
   );
 
   return (
-    <div className="workspace-layout flex h-screen bg-background text-foreground overflow-hidden">
+    <div className="workspace-layout flex h-dvh w-full min-w-0 bg-background text-foreground overflow-hidden">
       <WorkspaceNavigation />
 
       <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
@@ -738,7 +738,7 @@ export function WorkflowLibraryPage() {
                             ))}
                           </div>
 
-                          <div className="flex items-center justify-between pt-2 border-t border-stone-100 text-[10px] text-muted-foreground">
+                          <div className="flex items-center justify-between pt-2 border-t border-border/50 text-[10px] text-muted-foreground">
                             <span>
                               {workflow.definition.nodes.length} nodes · v{workflow.latest_version || "draft"}
                             </span>

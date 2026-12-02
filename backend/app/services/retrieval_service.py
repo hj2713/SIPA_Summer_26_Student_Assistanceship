@@ -243,29 +243,28 @@ class RetrievalService:
                     logger.info("Summarization query detected. Returning %d chunks chronologically.", len(results))
                     return results
 
-                # In-memory hybrid search
+                # In-memory hybrid search (falls back cleanly to keyword-only when embeddings are disabled)
                 query_embs = generate_embeddings([query])
-                if not query_embs:
-                    return []
-                query_embedding = query_embs[0]
+                query_embedding = query_embs[0] if query_embs else []
 
                 # Dense leg
                 dense_candidates = []
-                for chunk in all_chunks:
-                    if not chunk["embedding"]:
-                        continue
-                    sim = self.cosine_similarity(query_embedding, chunk["embedding"])
-                    if sim > threshold:
-                        dense_candidates.append({
-                            "id": chunk["id"],
-                            "document_id": chunk["document_id"],
-                            "filename": chunk["filename"],
-                            "content": chunk["content"],
-                            "metadata": chunk["chunk_metadata"],
-                            "similarity": sim,
-                        })
-                dense_candidates.sort(key=lambda x: x["similarity"], reverse=True)
-                dense_candidates = dense_candidates[:candidate_count]
+                if query_embedding:
+                    for chunk in all_chunks:
+                        if not chunk["embedding"]:
+                            continue
+                        sim = self.cosine_similarity(query_embedding, chunk["embedding"])
+                        if sim > threshold:
+                            dense_candidates.append({
+                                "id": chunk["id"],
+                                "document_id": chunk["document_id"],
+                                "filename": chunk["filename"],
+                                "content": chunk["content"],
+                                "metadata": chunk["chunk_metadata"],
+                                "similarity": sim,
+                            })
+                    dense_candidates.sort(key=lambda x: x["similarity"], reverse=True)
+                    dense_candidates = dense_candidates[:candidate_count]
                 dense_ranks = {item["id"]: (idx + 1) for idx, item in enumerate(dense_candidates)}
 
                 # Sparse leg
@@ -334,11 +333,9 @@ class RetrievalService:
                 results.sort(key=lambda x: x["rrf_score"], reverse=True)
 
             else:
-                # 2. Native similarity search using repository
+                # 2. Native similarity / keyword search using repository
                 query_embs = generate_embeddings([query])
-                if not query_embs:
-                    return []
-                query_embedding = query_embs[0]
+                query_embedding = query_embs[0] if query_embs else []
 
                 with self.db_session_factory() as session:
                     results = session.chunks.similarity_search(

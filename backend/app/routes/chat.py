@@ -165,6 +165,11 @@ async def chat_stream(request: ChatRequest, current_user: CurrentUserDep, http_r
                 "event": "done",
                 "data": json.dumps({"message_id": str(msg.id), "response_id": response_id}),
             }
+        else:
+            yield {
+                "event": "error",
+                "data": json.dumps({"message": "The model returned an empty response. Please try again."}),
+            }
 
     return EventSourceResponse(
         event_generator(),

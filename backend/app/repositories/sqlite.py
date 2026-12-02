@@ -241,24 +241,25 @@ class SQLiteDocumentChunkRepository(BaseDocumentChunkRepository):
         # Fetch candidate chunks
         all_chunks = self.get_all_chunks_for_workspace(workspace_id, document_ids)
         
-        # Dense leg (Vector search)
+        # Dense leg (Vector search — skipped when query_embedding is empty)
         dense_candidates = []
-        for chunk in all_chunks:
-            emb = deserialize_embedding(chunk["embedding"])
-            if not emb:
-                continue
-            sim = cosine_similarity(query_embedding, emb)
-            if sim > threshold:
-                dense_candidates.append({
-                    "id": chunk["id"],
-                    "document_id": chunk["document_id"],
-                    "filename": chunk["filename"],
-                    "content": chunk["content"],
-                    "metadata": json.loads(chunk["chunk_metadata"]) if chunk["chunk_metadata"] else {},
-                    "similarity": sim,
-                })
-        dense_candidates.sort(key=lambda x: x["similarity"], reverse=True)
-        dense_candidates = dense_candidates[:limit]
+        if query_embedding:
+            for chunk in all_chunks:
+                emb = deserialize_embedding(chunk["embedding"])
+                if not emb:
+                    continue
+                sim = cosine_similarity(query_embedding, emb)
+                if sim > threshold:
+                    dense_candidates.append({
+                        "id": chunk["id"],
+                        "document_id": chunk["document_id"],
+                        "filename": chunk["filename"],
+                        "content": chunk["content"],
+                        "metadata": json.loads(chunk["chunk_metadata"]) if chunk["chunk_metadata"] else {},
+                        "similarity": sim,
+                    })
+            dense_candidates.sort(key=lambda x: x["similarity"], reverse=True)
+            dense_candidates = dense_candidates[:limit]
         dense_ranks = {item["id"]: (idx + 1) for idx, item in enumerate(dense_candidates)}
 
         # Sparse leg (Keyword search)

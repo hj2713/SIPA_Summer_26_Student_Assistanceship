@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any
@@ -203,54 +204,87 @@ class ChatService:
 
                 if docs:
                     try:
-                        extra_system_messages: list[LLMMessage] = []
+                        pinned_sections: list[str] = []
                         for doc in docs:
-                            # Retrieve content from chunks or storage
-                            with self.db_session_factory() as session:
-                                chunks = session.chunks.get_chunks_by_document(str(doc.id))
+                            full_file_text = ""
 
-                            if chunks:
-                                chunks_with_index = []
-                                for chunk in chunks:
-                                    content = chunk.get("content", "")
-                                    meta = chunk.get("metadata", {})
-                                    if isinstance(meta, str):
-                                        try:
-                                            meta = json.loads(meta)
-                                        except Exception:
-                                            meta = {}
-                                    idx = meta.get("chunk_index", 0) if isinstance(meta, dict) else 0
-                                    chunks_with_index.append((idx, content))
-                                chunks_with_index.sort(key=lambda x: x[0])
-                                full_file_text = "\n\n".join(c[1] for c in chunks_with_index)
-                            else:
-                                content_bytes = self._doc_service.storage_service.download_file(doc.file_path)
-                                full_file_text = content_bytes.decode("utf-8", errors="replace")
+                            # 1. Primary: read direct full raw text from documents.source_text if present
+                            with self.db_session_factory() as session:
+                                doc_raw = session.documents.get_by_id(str(doc.id))
+                                if doc_raw:
+                                    src = doc_raw.get("source_text") if isinstance(doc_raw, dict) else getattr(doc_raw, "source_text", None)
+                                    if src and str(src).strip():
+                                        full_file_text = str(src)
+
+                            # 2. Direct storage file fetch (no chunks/RAG needed)
+                            if not full_file_text and doc.file_path:
+                                try:
+                                    content_bytes = await asyncio.to_thread(
+                                        self._doc_service.storage_service.download_file,
+                                        doc.file_path,
+                                    )
+                                    full_file_text = content_bytes.decode("utf-8", errors="replace")
+                                except Exception as dl_err:
+                                    logger.warning("Direct storage download failed for pinned doc %s: %s", doc.id, dl_err)
+
+                            # 3. Legacy document_chunks fallback
+                            if not full_file_text:
+                                with self.db_session_factory() as session:
+                                    chunks = session.chunks.get_chunks_by_document(str(doc.id))
+                                if chunks:
+                                    chunks_with_index = []
+                                    for chunk in chunks:
+                                        content = chunk.get("content", "")
+                                        meta = chunk.get("metadata", {})
+                                        if isinstance(meta, str):
+                                            try:
+                                                meta = json.loads(meta)
+                                            except Exception:
+                                                meta = {}
+                                        idx = meta.get("chunk_index", 0) if isinstance(meta, dict) else 0
+                                        chunks_with_index.append((idx, content))
+                                    chunks_with_index.sort(key=lambda x: x[0])
+                                    full_file_text = "\n\n".join(c[1] for c in chunks_with_index)
+
+                            if not full_file_text.strip():
+                                raise ValueError(f"Could not read text content for pinned document '{doc.filename}'")
 
                             # Limit size to 10,000 characters to protect LLM context length
                             MAX_PINNED_CONTEXT_CHARS = 10000
                             if len(full_file_text) > MAX_PINNED_CONTEXT_CHARS:
                                 full_file_text = full_file_text[:MAX_PINNED_CONTEXT_CHARS] + "\n\n... [TRUNCATED DUE TO FILE SIZE LIMITS] ..."
 
-                            extra_system_messages.append(
-                                LLMMessage(
-                                    role="system",
-                                    content=(
-                                        f"The user has tagged/pinned the document '{doc.filename}'. "
-                                        "Below is the content of this file. Use it to answer the user's query.\n\n"
-                                        f"--- FILE CONTENT START ({doc.filename}) ---\n"
-                                        f"{full_file_text}\n"
-                                        "--- FILE CONTENT END ---"
-                                    ),
-                                )
+                            pinned_sections.append(
+                                f"Document '{doc.filename}':\n"
+                                f"--- FILE CONTENT START ({doc.filename}) ---\n"
+                                f"{full_file_text}\n"
+                                "--- FILE CONTENT END ---"
                             )
-                            logger.info("Successfully loaded context of tagged file: %s (truncated if needed)", doc.filename)
+                            logger.info("Successfully loaded context of tagged file: %s (chars=%d)", doc.filename, len(full_file_text))
 
-                        # Insert pinned-file system messages just before the final user turn
-                        if llm_messages:
-                            llm_messages = llm_messages[:-1] + extra_system_messages + [llm_messages[-1]]
+                        pinned_context_block = "\n\n".join(pinned_sections)
+                        if llm_messages and llm_messages[-1].role == "user":
+                            last_msg = llm_messages[-1]
+                            user_question = last_msg.content or ""
+                            if "---PINNED_BOUNDARY---\n\n" in user_question:
+                                user_question = user_question.split("---PINNED_BOUNDARY---\n\n", 1)[-1]
+                            combined_user_msg = LLMMessage(
+                                role="user",
+                                content=(
+                                    "Use the following attached document content to answer the user's request directly "
+                                    "and cite the filename in backticks.\n\n"
+                                    f"{pinned_context_block}\n\n"
+                                    f"User request: {user_question}"
+                                ),
+                            )
+                            llm_messages = llm_messages[:-1] + [combined_user_msg]
                         else:
-                            llm_messages = extra_system_messages
+                            llm_messages = llm_messages + [
+                                LLMMessage(
+                                    role="user",
+                                    content=f"Attached document content:\n\n{pinned_context_block}",
+                                )
+                            ]
                         is_small_file = True
                     except Exception as e:
                         logger.error("Failed to read pinned file content from storage: %s. Falling back to RAG.", e)
@@ -457,7 +491,11 @@ class ChatService:
             yield SseEvent(event="error", data={"message": str(exc)})
         except Exception as exc:
             logger.error("LLM stream session failed: %s", exc, exc_info=True)
-            yield SseEvent(event="error", data={"message": "LLM service unavailable"})
+            safe_detail = re.sub(r"(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{8,})", "[REDACTED]", str(exc))
+            yield SseEvent(
+                event="error",
+                data={"message": f"LLM service error: {safe_detail[:240]}" if safe_detail else "LLM service unavailable"},
+            )
 
 
 # Process-wide singleton instance for dependency injection & route integration

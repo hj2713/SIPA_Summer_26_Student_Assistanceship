@@ -1,6 +1,9 @@
---extra-index-url https://download.pytorch.org/whl/cpu
-torch
+# Heavy local ML dependencies disabled by default to fit 512MB cloud containers:
+# --extra-index-url https://download.pytorch.org/whl/cpu
+# torch
 # torchvision
+# docling>=2.0
+# sentence-transformers>=3.0
 
 fastapi>=0.115
 
@@ -18,8 +21,6 @@ pytest>=8.3
 pytest-asyncio>=0.24
 httpx>=0.27
 python-multipart>=0.0.12
-# docling>=2.0
-sentence-transformers>=3.0
 psycopg[binary]>=3.1.0
 psycopg[pool]>=3.1.0
 anthropic>=0.40.0

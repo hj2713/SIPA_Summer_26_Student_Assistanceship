@@ -85,6 +85,28 @@ def test_retrieve_context_targeted_document():
         assert res3[0]["chunk_id"] == "chunk-111"
 
 
+def test_retrieve_context_keyword_fallback_without_embeddings():
+    """When local embeddings are disabled (default low-memory mode), keyword search still works without PyTorch."""
+    user_id = "00000000-0000-0000-0000-000000000001"
+    client = LocalClient(user_id)
+
+    with get_db_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO documents (id, user_id, workspace_id, filename, file_path, file_size, content_type, status, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+            ("doc-kw-001", user_id, client.workspace_id, "GovernmentSecuritiesAct1986.txt", "mock_path", 120, "text/plain", "completed", "{}"),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO document_chunks (id, document_id, user_id, workspace_id, content, embedding, metadata) VALUES (?, ?, ?, ?, ?, ?, ?);",
+            ("chunk-kw-001", "doc-kw-001", user_id, client.workspace_id, "Treasury rulemaking authority under Government Securities Act.", None, "{}"),
+        )
+        conn.commit()
+
+    results = retrieve_context(client, "Treasury rulemaking", limit=5)
+    assert len(results) == 1
+    assert results[0]["filename"] == "GovernmentSecuritiesAct1986.txt"
+    assert "Treasury rulemaking" in results[0]["content"]
+
+
 def test_retrieve_context_targeted_multiple_documents():
     user_id = "00000000-0000-0000-0000-000000000001"
     client = LocalClient(user_id)

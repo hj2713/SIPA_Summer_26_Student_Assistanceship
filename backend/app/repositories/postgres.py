@@ -385,53 +385,54 @@ class PostgresDocumentChunkRepository(BaseDocumentChunkRepository):
             return rows
 
     def similarity_search(self, workspace_id: str, query: str, query_embedding: List[float], limit: int, threshold: float, document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-        embedding_str = serialize_embedding_postgres(query_embedding)
-        
-        # Dense leg (Vector search via pgvector <=> operator)
-        # NOTE: param order must match %s positions in the query:
-        # 1st %s → embedding in SELECT clause (similarity calc)
-        # 2nd %s → workspace_id in WHERE clause
-        # 3rd %s → embedding in ORDER BY clause
-        # 4th %s → limit
-        dense_conditions = ["dc.workspace_id = %s"]
-        dense_params: list = [embedding_str, str(workspace_id), embedding_str]
-        
-        if document_ids:
-            placeholders = ",".join("%s" for _ in document_ids)
-            dense_conditions.append(f"dc.document_id IN ({placeholders})")
-            dense_params.extend(str(d_id) for d_id in document_ids)
-        
-        # Select slightly more candidates for Reciprocal Rank Fusion
-        dense_params.append(limit * 2)
-        
-        dense_query = f"""
-            SELECT dc.id, dc.document_id, dc.content, dc.embedding, dc.metadata as chunk_metadata,
-                   d.filename, d.metadata as doc_metadata,
-                   (1 - (dc.embedding <=> %s)) AS similarity
-            FROM document_chunks dc
-            JOIN documents d ON dc.document_id = d.id
-            WHERE {" AND ".join(dense_conditions)}
-            ORDER BY dc.embedding <=> %s LIMIT %s;
-        """
-        
-        with self.conn.cursor() as cursor:
-            cursor.execute(dense_query, dense_params)
-            dense_rows = cursor.fetchall()
-
         dense_candidates = []
-        for r in dense_rows:
-            sim = float(r["similarity"] or 0.0)
-            if sim > threshold:
-                dense_candidates.append({
-                    "id": r["id"],
-                    "document_id": r["document_id"],
-                    "filename": r["filename"],
-                    "content": r["content"],
-                    "metadata": json.loads(r["chunk_metadata"]) if isinstance(r["chunk_metadata"], str) else (r["chunk_metadata"] or {}),
-                    "similarity": sim,
-                })
-        dense_candidates.sort(key=lambda x: x["similarity"], reverse=True)
-        dense_candidates = dense_candidates[:limit]
+        if query_embedding:
+            embedding_str = serialize_embedding_postgres(query_embedding)
+            
+            # Dense leg (Vector search via pgvector <=> operator)
+            # NOTE: param order must match %s positions in the query:
+            # 1st %s → embedding in SELECT clause (similarity calc)
+            # 2nd %s → workspace_id in WHERE clause
+            # 3rd %s → embedding in ORDER BY clause
+            # 4th %s → limit
+            dense_conditions = ["dc.workspace_id = %s", "dc.embedding IS NOT NULL"]
+            dense_params: list = [embedding_str, str(workspace_id), embedding_str]
+            
+            if document_ids:
+                placeholders = ",".join("%s" for _ in document_ids)
+                dense_conditions.append(f"dc.document_id IN ({placeholders})")
+                dense_params.extend(str(d_id) for d_id in document_ids)
+            
+            # Select slightly more candidates for Reciprocal Rank Fusion
+            dense_params.append(limit * 2)
+            
+            dense_query = f"""
+                SELECT dc.id, dc.document_id, dc.content, dc.embedding, dc.metadata as chunk_metadata,
+                       d.filename, d.metadata as doc_metadata,
+                       (1 - (dc.embedding <=> %s)) AS similarity
+                FROM document_chunks dc
+                JOIN documents d ON dc.document_id = d.id
+                WHERE {" AND ".join(dense_conditions)}
+                ORDER BY dc.embedding <=> %s LIMIT %s;
+            """
+            
+            with self.conn.cursor() as cursor:
+                cursor.execute(dense_query, dense_params)
+                dense_rows = cursor.fetchall()
+
+            for r in dense_rows:
+                sim = float(r["similarity"] or 0.0)
+                if sim > threshold:
+                    dense_candidates.append({
+                        "id": r["id"],
+                        "document_id": r["document_id"],
+                        "filename": r["filename"],
+                        "content": r["content"],
+                        "metadata": json.loads(r["chunk_metadata"]) if isinstance(r["chunk_metadata"], str) else (r["chunk_metadata"] or {}),
+                        "similarity": sim,
+                    })
+            dense_candidates.sort(key=lambda x: x["similarity"], reverse=True)
+            dense_candidates = dense_candidates[:limit]
         dense_ranks = {item["id"]: (idx + 1) for idx, item in enumerate(dense_candidates)}
 
         # Sparse leg (ILIKE database level keyword search)

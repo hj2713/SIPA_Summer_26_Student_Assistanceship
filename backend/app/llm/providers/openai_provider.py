@@ -225,6 +225,8 @@ def _from_openai_chunk(chunk: Any) -> LLMChunk:
         if delta is not None:
             if getattr(delta, "content", None):
                 text_delta = delta.content
+            elif getattr(delta, "refusal", None):
+                text_delta = delta.refusal
             for tc in getattr(delta, "tool_calls", None) or []:
                 fn = getattr(tc, "function", None)
                 tool_call_deltas.append(

@@ -85,9 +85,8 @@ class Settings(BaseSettings):
     RETRIEVAL_CANDIDATE_COUNT: int = 20
     RETRIEVAL_FINAL_COUNT: int = 5
 
-    # Reranking (Module 6 — optional, requires: pip install sentence-transformers)
-    # Set ENABLE_RERANKING=true in .env to activate cross-encoder reranking.
-    # The model is downloaded from HuggingFace on first use (~80 MB).
+    # Embeddings & Reranking (keep false on low-memory hosts; uses Postgres keyword search instead of local PyTorch)
+    ENABLE_LOCAL_EMBEDDINGS: bool = False
     ENABLE_RERANKING: bool = False
     RERANK_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     RERANK_TOP_N: int = 5

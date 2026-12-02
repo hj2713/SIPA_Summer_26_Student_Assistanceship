@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Session, User, Workspace, AuthContextValue } from "@/context/AuthContext";
-import { supabase } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
@@ -87,13 +87,15 @@ export function useAuth(): AuthContextValue {
       }
 
       // 3. Supabase getSession check (PKCE flow or existing cookie session)
-      try {
-        const { data: { session: sbSession } } = await supabase.auth.getSession();
-        if (sbSession?.user?.email && sbSession?.access_token) {
-          await syncSupabaseGoogleUser(sbSession.user.email, sbSession.access_token);
+      if (isSupabaseConfigured) {
+        try {
+          const { data: { session: sbSession } } = await supabase.auth.getSession();
+          if (sbSession?.user?.email && sbSession?.access_token) {
+            await syncSupabaseGoogleUser(sbSession.user.email, sbSession.access_token);
+          }
+        } catch (err) {
+          console.error("Failed to get Supabase session:", err);
         }
-      } catch (err) {
-        console.error("Failed to get Supabase session:", err);
       }
 
       setLoading(false);
@@ -239,6 +241,12 @@ export function useAuth(): AuthContextValue {
   };
 
   const signInWithGoogle = async (_googleEmail?: string): Promise<void> => {
+    if (!isSupabaseConfigured) {
+      throw new Error(
+        "Google Sign-In is not configured (missing VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)."
+      );
+    }
+
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {

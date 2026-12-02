@@ -6,6 +6,8 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any
 
+from app.core.request_context import set_current_user_id
+from app.core.workspace import set_active_workspace
 from app.llm import (
     LLMMessage,
     LLMTool,
@@ -152,6 +154,9 @@ class ChatService:
     ) -> AsyncGenerator[SseEvent, None]:
         """Stream a chat response as SSE events."""
         client = user_client or legacy_client
+        set_current_user_id(user_id)
+        if getattr(client, "workspace_id", None):
+            set_active_workspace(str(client.workspace_id))
 
         # Resolve the thread-configured model
         model_name = None
@@ -160,12 +165,13 @@ class ChatService:
                 thread = session.threads.get_by_id(thread_id)
                 if thread:
                     model_name = thread.get("model")
+                    if thread.get("workspace_id"):
+                        set_active_workspace(str(thread["workspace_id"]))
         except Exception as e:
             logger.error("Failed to fetch model for thread %s: %s", thread_id, e)
 
-        llm = get_llm_for_model(model_name)
-
         try:
+            llm = get_llm_for_model(model_name)
             response_id: str = ""
             tokens_input: int = 0
             tokens_output: int = 0
@@ -432,6 +438,9 @@ class ChatService:
                 },
             )
 
+        except ValueError as exc:
+            logger.warning("LLM configuration error during stream session: %s", exc)
+            yield SseEvent(event="error", data={"message": str(exc)})
         except Exception as exc:
             logger.error("LLM stream session failed: %s", exc, exc_info=True)
             yield SseEvent(event="error", data={"message": "LLM service unavailable"})

@@ -10,6 +10,7 @@ from typing import Any, Optional
 from fastapi import HTTPException, UploadFile
 
 from app.core.request_context import set_current_user_id
+from app.core.workspace import set_active_workspace
 from app.repositories import get_db_session
 from app.schemas.dashboard import DashboardRow, DashboardDocumentRow, WorkflowSource
 from app.schemas.document import DocumentStatus
@@ -172,6 +173,8 @@ class WorkflowDashboardService:
             dash_row = session.dashboards.get_by_id(dashboard_id)
             if not dash_row:
                 raise HTTPException(status_code=404, detail="Dashboard not found.")
+            if dash_row.get("workspace_id"):
+                set_active_workspace(str(dash_row["workspace_id"]))
 
             definition_json = dash_row.get("workflow_definition_json")
             if not definition_json:
@@ -658,10 +661,21 @@ class WorkflowDashboardService:
             files_concurrency,
         )
 
+        batch_workspace_id: Optional[str] = None
+        try:
+            with self.db_session_factory() as session:
+                dash_meta = session.dashboards.get_by_id(dashboard_id)
+                if dash_meta and dash_meta.get("workspace_id"):
+                    batch_workspace_id = str(dash_meta["workspace_id"])
+        except Exception:
+            pass
+
         async def process_doc(doc_id: str) -> None:
             async with semaphore:
                 if user_id:
                     set_current_user_id(user_id)
+                if batch_workspace_id:
+                    set_active_workspace(batch_workspace_id)
                 all_coded: dict[str, Any] = {}
                 models_to_run: list[str] = []
                 try:
@@ -1166,6 +1180,8 @@ class WorkflowDashboardService:
             dash_row = session.dashboards.get_by_id(dashboard_id)
             if not dash_row:
                 raise HTTPException(status_code=404, detail="Dashboard not found.")
+            if dash_row.get("workspace_id"):
+                set_active_workspace(str(dash_row["workspace_id"]))
 
             definition_json = dash_row.get("workflow_definition_json")
             if not definition_json:

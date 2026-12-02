@@ -54,6 +54,8 @@ def resolve_llm_credentials(
             else:
                 key_preference = getattr(user_row, "llm_key_preference", None) or "USE_PERSONAL_IF_AVAILABLE"
 
+        decryption_error: Optional[str] = None
+
         # -------------------------------------------------------------
         # STAGE 1: Personal Key Override (from user_llm_credentials DB)
         # -------------------------------------------------------------
@@ -71,6 +73,11 @@ def resolve_llm_credentials(
                     )
             except Exception as e:
                 logger.warning(f"Error checking user personal LLM key: {e}")
+                if "decrypt" in str(e).lower() or "invalidtoken" in type(e).__name__.lower():
+                    decryption_error = (
+                        f"Saved personal API key for provider '{provider_clean}' could not be decrypted. "
+                        "Please re-enter and save it in Settings."
+                    )
 
         # -------------------------------------------------------------
         # STAGE 2: Workspace Admin Shared Key (from workspace_llm_credentials DB)
@@ -91,6 +98,14 @@ def resolve_llm_credentials(
                         )
             except Exception as e:
                 logger.warning(f"Error checking workspace LLM key: {e}")
+                if "decrypt" in str(e).lower() or "invalidtoken" in type(e).__name__.lower():
+                    decryption_error = (
+                        f"Saved workspace API key for provider '{provider_clean}' could not be decrypted. "
+                        "Please re-enter and save it in Settings."
+                    )
+
+    if decryption_error:
+        raise ValueError(decryption_error)
 
     # No server environment fallback! Pure BYOK architecture.
     raise ValueError(

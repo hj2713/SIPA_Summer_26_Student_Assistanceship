@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.core.config import settings
 from app.core.database import get_db_conn
 from app.core.request_context import set_current_user_id
+from app.core.workspace import set_active_workspace
 from app.llm import LLMMessage, LLMService, get_llm, get_llm_for_model
 from app.services.document_service import document_service as default_document_service, DocumentService
 
@@ -542,6 +543,8 @@ class CodingService:
             if not campaign_row:
                 logger.error("Dashboard %s not found. Aborting coding execution.", dashboard_id)
                 return
+            if campaign_row.get("workspace_id"):
+                set_active_workspace(str(campaign_row["workspace_id"]))
             campaign_prompt = campaign_row["prompt"]
             schema_json = campaign_row["schema"]
             model_name = campaign_row.get("model") or "gemini-3.1-flash-lite"

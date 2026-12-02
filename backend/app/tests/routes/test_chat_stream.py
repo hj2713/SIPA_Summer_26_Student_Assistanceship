@@ -79,3 +79,22 @@ def test_chat_stream_new_thread(client, auth_headers):
     body = response.text
     assert "delta" in body
     assert "Hello" in body
+
+
+@pytest.mark.asyncio
+async def test_chat_service_emits_sse_error_when_llm_key_missing():
+    from app.services.chat_service import ChatService
+
+    svc = ChatService()
+    events = []
+    with patch("app.services.chat_service.get_llm_for_model", side_effect=ValueError("No OpenAI API key configured")):
+        async for ev in svc.stream_chat(
+            user_id="00000000-0000-0000-0000-000000000001",
+            thread_id="00000000-0000-0000-0000-000000000099",
+            messages=[{"role": "user", "content": "hi"}],
+        ):
+            events.append(ev)
+
+    assert len(events) == 1
+    assert events[0].event == "error"
+    assert "No OpenAI API key configured" in events[0].data["message"]

@@ -21,7 +21,9 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.llm_credentials import UserLLMCredentials, get_user_llm_credentials
+from app.core.llm_resolver import resolve_llm_credentials
 from app.core.request_context import get_current_user_id
+from app.core.workspace import get_active_workspace
 from app.llm.base import LLMProvider
 from app.llm.tracing import get_tracer
 from app.llm.types import LLMChunk, LLMMessage, LLMTool
@@ -346,9 +348,15 @@ def _classify_model(model: str) -> str:
     # Gemini family
     if m.startswith("gemini-") or m.startswith("models/gemini-"):
         return "gemini"
-    # Already a namespaced OpenRouter ID (e.g. "deepseek/deepseek-chat")
+    # Already a namespaced OpenRouter ID (e.g. "deepseek/deepseek-chat", "openai/gpt-5.4-nano")
     if "/" in m:
         return "openrouter"
+    # Direct OpenAI models
+    if m.startswith(("gpt-", "o1-", "o3-", "o4-", "chatgpt-")):
+        return "openai"
+    # Direct Anthropic Claude models
+    if m.startswith("claude-"):
+        return "anthropic"
     # Everything else → OpenRouter
     return "openrouter"
 
@@ -445,11 +453,36 @@ class LLMService:
 _llm_singleton: LLMService | None = None
 
 
+def _default_model_for_provider(provider: str) -> str:
+    return {
+        "gemini": settings.GEMINI_MODEL or "gemini-3.1-flash-lite",
+        "openai": settings.OPENAI_MODEL or "gpt-5.4-mini",
+        "anthropic": settings.ANTHROPIC_MODEL or "claude-sonnet-4-5",
+        "openrouter": settings.OPEN_ROUTER_MODEL_NAME or "openai/gpt-5.4-mini",
+    }.get(provider, settings.OPEN_ROUTER_MODEL_NAME or "openai/gpt-5.4-mini")
+
+
 def get_llm() -> LLMService:
-    """Return the process-wide `LLMService` singleton, building it on first call."""
+    """Return an `LLMService` for the active user/workspace, or the server singleton."""
     credentials = _get_request_llm_credentials()
     if credentials:
         return _build_user_llm(credentials)
+
+    user_id = get_current_user_id()
+    workspace_id = get_active_workspace()
+    if user_id or workspace_id:
+        last_decrypt_error: str | None = None
+        for candidate_provider in ("openai", "gemini", "anthropic", "openrouter"):
+            try:
+                resolved = resolve_llm_credentials(user_id, workspace_id, candidate_provider)
+                model = resolved.model or _default_model_for_provider(candidate_provider)
+                return _build_service_for_provider(candidate_provider, model, user_creds=None)
+            except ValueError as exc:
+                if "decrypt" in str(exc).lower():
+                    last_decrypt_error = str(exc)
+        if last_decrypt_error:
+            raise ValueError(last_decrypt_error)
+
     _raise_if_server_fallback_disabled()
 
     global _llm_singleton
@@ -463,13 +496,13 @@ def get_llm_for_model(model_name: str | None = None) -> LLMService:
 
     Routing (hard rule, in order):
       1. model starts with "gemini-"              → Gemini
-      2. model starts with "claude-"              → Anthropic
-      3. model starts with "gpt-" / "o1-" / etc. → OpenAI
-      4. everything else                          → OpenRouter
+      2. model contains "/"                       → OpenRouter
+      3. model starts with "gpt-" / "o1-" / etc. → OpenAI (falls back to OpenRouter)
+      4. model starts with "claude-"              → Anthropic (falls back to OpenRouter)
+      5. everything else                          → OpenRouter
 
-    API keys come from (in preference order):
-      1. Per-user saved keys in `user_llm_credentials`
-      2. Server .env keys (GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY, OPEN_ROUTER_API_KEY)
+    API keys resolve via personal BYOK (`user_llm_credentials`) or workspace BYOK
+    (`workspace_llm_credentials`) according to the user's `llm_key_preference`.
     """
     if not model_name:
         return get_llm()
@@ -486,14 +519,34 @@ def get_llm_for_model(model_name: str | None = None) -> LLMService:
 
     provider = _classify_model(normalized_model_name)
 
-    # ── 1. Try per-user saved keys first ────────────────────────────────────
+    # ── 1. Try per-user / workspace saved keys ──────────────────────────────
     user_creds = _get_request_llm_credentials()
-    if user_creds:
-        return _build_service_for_provider(provider, normalized_model_name, user_creds=user_creds)
+    if not user_creds and not get_active_workspace():
+        _raise_if_server_fallback_disabled()
 
-    _raise_if_server_fallback_disabled()
-    # ── 2. Fall back to server .env keys ────────────────────────────────────
-    return _build_service_for_provider(provider, normalized_model_name, user_creds=None)
+    return _build_service_for_provider(provider, normalized_model_name, user_creds=user_creds)
+
+
+def _openrouter_provider(
+    *,
+    api_key: str,
+    model_name: str,
+    tracer: Any,
+    base_url: str | None = None,
+) -> LLMProvider:
+    openrouter_model = _resolve_openrouter_model(model_name)
+    from app.llm.providers.openai_provider import OpenAIProvider
+    return OpenAIProvider(
+        api_key=api_key,
+        model=openrouter_model,
+        base_url=base_url or "https://openrouter.ai/api/v1",
+        default_headers={
+            "HTTP-Referer": "http://localhost:8000",
+            "X-Title": "Law Delegation Research",
+        },
+        tracer=tracer,
+        name="openrouter",
+    )
 
 
 def _build_service_for_provider(
@@ -502,51 +555,108 @@ def _build_service_for_provider(
     *,
     user_creds: UserLLMCredentials | None,
 ) -> LLMService:
-    """Build the correct LLMService given a classified provider and optional user key store."""
+    """Build the correct LLMService given a classified provider and optional user/workspace keys."""
     tracer = get_tracer()
 
     if provider == "gemini":
-        api_key = _pick_key("gemini", user_creds, settings.GEMINI_API_KEY)
+        api_key, _base_url, err = _resolve_key_with_base_url("gemini", user_creds, settings.GEMINI_API_KEY)
         import os
         is_vertex = bool(os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") and os.environ.get("GCP_PROJECT"))
         if not api_key and not is_vertex:
             raise ValueError(
-                f"No Gemini API key found for model '{model_name}'. "
+                err
+                or f"No Gemini API key found for model '{model_name}'. "
                 "Add one in Settings → API Keys → Google Gemini."
             )
         from app.llm.providers.gemini_provider import GeminiProvider
         llm_provider: LLMProvider = GeminiProvider(api_key=api_key, model=model_name)
         return LLMService(llm_provider)
 
-    # Route all other providers via OpenRouter
-    api_key = _pick_key("openrouter", user_creds, settings.OPEN_ROUTER_API_KEY)
-    if not api_key:
-        # Fall back to provider-specific keys if no openrouter key was set
-        if provider == "openai":
-            api_key = _pick_key("openai", user_creds, settings.OPENAI_API_KEY)
-        elif provider == "anthropic":
-            api_key = _pick_key("anthropic", user_creds, settings.ANTHROPIC_API_KEY)
+    if provider == "openai":
+        api_key, base_url, err = _resolve_key_with_base_url("openai", user_creds, settings.OPENAI_API_KEY)
+        if api_key:
+            from app.llm.providers.openai_provider import OpenAIProvider
+            llm_provider = OpenAIProvider(
+                api_key=api_key,
+                model=model_name,
+                base_url=base_url or None,
+                tracer=tracer,
+                name="openai",
+            )
+            return LLMService(llm_provider)
 
+        or_key, or_base_url, or_err = _resolve_key_with_base_url("openrouter", user_creds, settings.OPEN_ROUTER_API_KEY)
+        if or_key:
+            return LLMService(_openrouter_provider(api_key=or_key, model_name=model_name, tracer=tracer, base_url=or_base_url))
+
+        raise ValueError(
+            err
+            or or_err
+            or f"No OpenAI or OpenRouter API key found for model '{model_name}'. "
+            "Add an OpenAI or OpenRouter API key in Settings → API Keys."
+        )
+
+    if provider == "anthropic":
+        api_key, _base_url, err = _resolve_key_with_base_url("anthropic", user_creds, settings.ANTHROPIC_API_KEY)
+        if api_key:
+            from app.llm.providers.anthropic_provider import AnthropicProvider
+            llm_provider = AnthropicProvider(
+                api_key=api_key,
+                model=model_name,
+                name="anthropic",
+            )
+            return LLMService(llm_provider)
+
+        or_key, or_base_url, or_err = _resolve_key_with_base_url("openrouter", user_creds, settings.OPEN_ROUTER_API_KEY)
+        if or_key:
+            return LLMService(_openrouter_provider(api_key=or_key, model_name=model_name, tracer=tracer, base_url=or_base_url))
+
+        raise ValueError(
+            err
+            or or_err
+            or f"No Anthropic or OpenRouter API key found for model '{model_name}'. "
+            "Add an Anthropic or OpenRouter API key in Settings → API Keys."
+        )
+
+    # OpenRouter / other models
+    api_key, base_url, err = _resolve_key_with_base_url("openrouter", user_creds, settings.OPEN_ROUTER_API_KEY)
     if not api_key:
         raise ValueError(
-            f"No OpenRouter API key found for model '{model_name}'. "
-            "Add one in Settings → API Keys → OpenRouter. "
-            "All non-Gemini models (including GPT and Claude models) route via OpenRouter."
+            err
+            or f"No OpenRouter API key found for model '{model_name}'. "
+            "Add one in Settings → API Keys → OpenRouter."
         )
-    openrouter_model = _resolve_openrouter_model(model_name)
-    from app.llm.providers.openai_provider import OpenAIProvider
-    llm_provider = OpenAIProvider(
-        api_key=api_key,
-        model=openrouter_model,
-        base_url="https://openrouter.ai/api/v1",
-        default_headers={
-            "HTTP-Referer": "http://localhost:8000",
-            "X-Title": "Law Delegation Research",
-        },
-        tracer=tracer,
-        name="openrouter",
-    )
-    return LLMService(llm_provider)
+    return LLMService(_openrouter_provider(api_key=api_key, model_name=model_name, tracer=tracer, base_url=base_url))
+
+
+def _resolve_key_with_base_url(
+    provider: str,
+    user_creds: UserLLMCredentials | None,
+    server_env_key: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Resolve (api_key, base_url, error_reason) across personal + workspace BYOK stores."""
+    user_id = get_current_user_id()
+    workspace_id = get_active_workspace()
+    decrypt_error: str | None = None
+
+    if user_id or workspace_id:
+        try:
+            resolved = resolve_llm_credentials(user_id, workspace_id, provider)
+            if resolved.api_key:
+                return resolved.api_key, resolved.base_url, None
+        except ValueError as exc:
+            if "decrypt" in str(exc).lower():
+                decrypt_error = str(exc)
+        except Exception as exc:
+            logger.warning("Unexpected error resolving %s credentials: %s", provider, exc)
+
+    if user_creds and user_creds.provider.lower() == provider and user_creds.api_key:
+        return user_creds.api_key, user_creds.base_url, None
+
+    # Pure BYOK security: Never fall back to server host .env keys unless explicitly enabled
+    if getattr(settings, "ALLOW_SERVER_LLM_FALLBACK", False):
+        return (server_env_key or None), None, decrypt_error
+    return None, None, decrypt_error
 
 
 def _pick_key(
@@ -554,30 +664,9 @@ def _pick_key(
     user_creds: UserLLMCredentials | None,
     server_env_key: str | None,
 ) -> str | None:
-    """Return the best API key for `provider`.
-
-    Priority: per-user saved key for that provider → server .env key.
-    The user's *active* provider key only wins when it matches the target provider.
-    """
-    if user_creds:
-        # Try to get the provider-specific key from the user's saved key store
-        from app.core.llm_credentials import get_user_llm_credentials_for_provider
-        user_id = get_current_user_id()
-        if user_id:
-            try:
-                creds = get_user_llm_credentials_for_provider(user_id, provider)
-                if creds and creds.api_key:
-                    return creds.api_key
-            except Exception:
-                pass
-        # Fall through to active-provider key only if it matches
-        if user_creds.provider.lower() == provider and user_creds.api_key:
-            return user_creds.api_key
-
-    # Pure BYOK security: Never fall back to server host .env keys unless explicitly enabled
-    if getattr(settings, "ALLOW_SERVER_LLM_FALLBACK", False):
-        return server_env_key or None
-    return None
+    """Return the best API key for `provider`."""
+    api_key, _base_url, _err = _resolve_key_with_base_url(provider, user_creds, server_env_key)
+    return api_key
 
 
 def reset_llm() -> None:
@@ -593,8 +682,8 @@ def _get_request_llm_credentials() -> UserLLMCredentials | None:
     try:
         return get_user_llm_credentials(user_id)
     except Exception as exc:
-        logger.exception("Failed to load user LLM credentials for user %s", user_id)
-        raise ValueError("Could not load your saved LLM credentials. Check Settings or contact an administrator.") from exc
+        logger.warning("Failed to load active user LLM credentials for user %s: %s", user_id, exc)
+        return None
 
 
 def _raise_if_server_fallback_disabled() -> None:
@@ -608,11 +697,7 @@ def _build_user_llm(
     *,
     model_name: str | None = None,
 ) -> LLMService:
-    """Build an LLM service using the current user's *active* saved provider credentials.
-    
-    Note: this is only called for the default (no model override) path.
-    For model overrides (multi-model evaluation), use get_llm_for_model() directly.
-    """
+    """Build an LLM service using the current user's *active* saved provider credentials."""
     tracer = get_tracer()
     provider_name = credentials.provider.lower()
     model = model_name or credentials.model
@@ -625,21 +710,34 @@ def _build_user_llm(
         )
         return LLMService(provider)
 
-    # Route all other user credentials to OpenRouter
-    openrouter_model = _resolve_openrouter_model(model)
-    from app.llm.providers.openai_provider import OpenAIProvider
-    provider = OpenAIProvider(
-        api_key=credentials.api_key,
-        model=openrouter_model,
-        base_url=credentials.base_url or "https://openrouter.ai/api/v1",
-        default_headers={
-            "HTTP-Referer": "http://localhost:8000",
-            "X-Title": "Law Delegation Research",
-        },
-        tracer=tracer,
-        name="openrouter",
+    if provider_name == "openai":
+        from app.llm.providers.openai_provider import OpenAIProvider
+        provider = OpenAIProvider(
+            api_key=credentials.api_key,
+            model=model,
+            base_url=credentials.base_url or None,
+            tracer=tracer,
+            name="openai",
+        )
+        return LLMService(provider)
+
+    if provider_name == "anthropic":
+        from app.llm.providers.anthropic_provider import AnthropicProvider
+        provider = AnthropicProvider(
+            api_key=credentials.api_key,
+            model=model,
+            name="anthropic",
+        )
+        return LLMService(provider)
+
+    return LLMService(
+        _openrouter_provider(
+            api_key=credentials.api_key,
+            model_name=model,
+            tracer=tracer,
+            base_url=credentials.base_url,
+        )
     )
-    return LLMService(provider)
 
 
 def _build_llm() -> LLMService:

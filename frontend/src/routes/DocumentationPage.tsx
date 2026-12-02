@@ -367,7 +367,7 @@ export function DocumentationPage() {
 
                 {/* Staircase Infographic */}
                 <div className="pt-2 flex flex-col items-center">
-                  <div className="w-full max-w-3xl rounded-2xl border border-border/70 bg-white p-4 sm:p-6 shadow-xs flex flex-col items-center">
+                  <div className="w-full max-w-3xl rounded-2xl border border-border/70 bg-card p-4 sm:p-6 shadow-xs flex flex-col items-center">
                     <img
                       src={rubricStaircasePng}
                       alt="Degrees of Administrative Leeway (Scale 0 to 5)"

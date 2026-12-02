@@ -406,7 +406,7 @@ export function DocumentsPage() {
       case "report":
         return "bg-emerald-500/10 text-emerald-500 border-emerald-500/20";
       case "code":
-        return "bg-violet-500/10 text-violet-500 border-violet-500/20";
+        return "bg-primary/10 text-primary border-primary/20";
       case "legal":
         return "bg-amber-500/10 text-amber-500 border-amber-500/20";
       case "invoice":

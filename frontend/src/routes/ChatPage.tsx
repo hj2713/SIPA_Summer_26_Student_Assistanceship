@@ -14,14 +14,12 @@ import {
   ResearchWelcome,
 } from "@/components/chat/ResearchChatSlots";
 import { ResearchComposerContext, researchAttachments, researchSuggestions, type ResearchDocument } from "@/components/chat/researchChat";
-import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useChat } from "@/hooks/useChat";
 import { useDocuments } from "@/hooks/useDocuments";
 import { useThreads } from "@/hooks/useThreads";
 import { useAvailableModels } from "@/hooks/useAvailableModels";
 import { useAuthContext } from "@/context/AuthContext";
-import { useTheme } from "@/context/ThemeProvider";
 import type { Message } from "@/types/message";
 import "./research-chat.css";
 
@@ -62,7 +60,6 @@ export function ChatPage() {
 function ChatConversation({ threadId, threadState }: { threadId?: string; threadState: ReturnType<typeof useThreads> }) {
   const navigate = useNavigate();
   const { session } = useAuthContext();
-  const { isDark, toggleTheme } = useTheme();
   const { availableModels, loading: modelsLoading } = useAvailableModels();
   const { messages, loading, streaming, draftContent, activeTool, createdThreadId, sendMessage, stopGeneration } = useChat(threadId ?? null);
   const { documents } = useDocuments();
@@ -225,9 +222,6 @@ function ChatConversation({ threadId, threadState }: { threadId?: string; thread
                   </select>
                 </div>
               )}
-              <Button type="button" variant="ghost" size="sm" onClick={toggleTheme} className="order-3 rounded-lg sm:order-4">
-                {isDark ? "Light mode" : "Dark mode"}
-              </Button>
             </div>
           </header>
           <div className="min-h-0 flex-1">

@@ -1642,7 +1642,7 @@ export function DashboardDetailPage() {
                   {campaign?.description}
                 </p>
                 {/* Expand hover/click popover */}
-                <div className="absolute left-0 top-full mt-1.5 hidden group-hover/desc:block z-50 w-96 bg-card border border-border rounded-xl p-3 text-xs text-foreground shadow-2xl animate-in fade-in slide-in-from-top-1 duration-150 leading-relaxed max-h-48 overflow-y-auto">
+                <div className="absolute left-0 top-full mt-1.5 hidden max-h-48 w-[min(24rem,calc(100vw-6rem))] overflow-y-auto rounded-xl border border-border bg-card p-3 text-xs leading-relaxed text-foreground shadow-2xl group-hover/desc:block">
                   <div className="font-semibold text-muted-foreground text-[10px] uppercase tracking-wider mb-1">Campaign Description</div>
                   {campaign?.description}
                 </div>
@@ -1652,10 +1652,10 @@ export function DashboardDetailPage() {
                   <span className="flex items-center gap-1 bg-[#E6AA4C]/15 text-[#A26D19] px-2 py-0.5 rounded-lg border border-[#E6AA4C]/30 font-semibold shadow-sm">
                     <Coins size={11} /> Cost: ${usageStats.total_cost.toFixed(5)}
                   </span>
-                  <span className="flex items-center gap-1 bg-stone-100 text-muted-foreground px-2 py-0.5 rounded-lg border border-border shadow-sm">
+                  <span className="flex items-center gap-1 rounded-lg border border-border bg-muted px-2 py-0.5 text-muted-foreground shadow-sm">
                     Prompt Tokens: {usageStats.input_tokens.toLocaleString()}
                   </span>
-                  <span className="flex items-center gap-1 bg-stone-100 text-muted-foreground px-2 py-0.5 rounded-lg border border-border shadow-sm">
+                  <span className="flex items-center gap-1 rounded-lg border border-border bg-muted px-2 py-0.5 text-muted-foreground shadow-sm">
                     Completion Tokens: {usageStats.output_tokens.toLocaleString()}
                   </span>
                 </div>

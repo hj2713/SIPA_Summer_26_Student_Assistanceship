@@ -50,7 +50,7 @@ function getFileIcon(filename: string) {
   }
   // Default document icon
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-violet-400">
+    <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-muted-foreground">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 1.5L18.5 9H13V3.5zM8 17v-1h8v1H8zm0-3v-1h8v1H8zm0-3V10h5v1H8z"/>
     </svg>
   );

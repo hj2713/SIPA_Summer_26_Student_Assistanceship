@@ -1,0 +1,17 @@
+.research-chat {
+    --primary: var(--foreground);
+    --primary-foreground: var(--background);
+    --accent: var(--muted);
+    --accent-foreground: var(--foreground);
+    --ring: var(--foreground);
+}
+
+.research-chat :is(pre, code) {
+    font-family: var(--font-mono) !important;
+    font-variant-ligatures: none;
+}
+
+.research-chat .aui-composer-cancel {
+    background-color: var(--color-blue-500);
+    color: oklch(0.16 0.02 var(--tint));
+}

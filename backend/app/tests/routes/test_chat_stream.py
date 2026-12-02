@@ -98,3 +98,42 @@ async def test_chat_service_emits_sse_error_when_llm_key_missing():
     assert len(events) == 1
     assert events[0].event == "error"
     assert "No OpenAI API key configured" in events[0].data["message"]
+
+
+@pytest.mark.asyncio
+async def test_chat_service_does_not_force_tool_for_untagged_messages():
+    from app.llm.types import LLMChunk, LLMUsage
+    from app.services.chat_service import ChatService
+
+    captured_calls = []
+
+    class FakeDirectLlm:
+        provider_name = "openai"
+        model = "gpt-5.5"
+
+        async def stream_chat(self, messages, *, tools=(), force_tool=None, log_context=None):
+            captured_calls.append({"tools": tools, "force_tool": force_tool})
+            yield LLMChunk(
+                response_id="resp_direct",
+                text_delta="Hello! How can I help?",
+                tool_call_deltas=(),
+                usage=LLMUsage(input_tokens=5, output_tokens=6),
+                finish_reason="stop",
+            )
+
+    fake_retrieval = MagicMock()
+    svc = ChatService(retrieval_service=fake_retrieval)
+    events = []
+    with patch("app.services.chat_service.get_llm_for_model", return_value=FakeDirectLlm()):
+        async for ev in svc.stream_chat(
+            user_id="00000000-0000-0000-0000-000000000001",
+            thread_id="00000000-0000-0000-0000-000000000099",
+            messages=[{"role": "user", "content": "hnji"}],
+        ):
+            events.append(ev)
+
+    assert len(captured_calls) == 1
+    assert captured_calls[0]["force_tool"] is None
+    fake_retrieval.retrieve_context.assert_not_called()
+    assert [e.event for e in events] == ["delta", "done"]
+    assert events[0].data["text"] == "Hello! How can I help?"

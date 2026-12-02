@@ -1,5 +1,6 @@
 """Chat streaming service — provider-agnostic agentic RAG loop.
 """
+import asyncio
 import json
 import logging
 from collections.abc import AsyncGenerator
@@ -30,8 +31,8 @@ class SseEvent:
 SEARCH_TOOL = LLMTool(
     name="retrieve_documents",
     description=(
-        "Searches the user's uploaded documents for relevant context matching "
-        "the query. Allows optional metadata filtering."
+        "Searches the user's uploaded workspace documents for relevant evidence matching a substantive query. "
+        "Do NOT call this tool for greetings, acknowledgements, or casual conversational messages."
     ),
     parameters={
         "type": "object",
@@ -42,11 +43,11 @@ SEARCH_TOOL = LLMTool(
             },
             "category": {
                 "type": "string",
-                "description": "Optional category filter. One of: 'guide', 'report', 'code', 'legal', 'invoice', 'article', 'general'.",
+                "description": "Optional category filter. Omit unless the user explicitly requested filtering by category ('guide', 'report', 'code', 'legal', 'invoice', 'article', 'general').",
             },
             "tag": {
                 "type": "string",
-                "description": "Optional specific tag keyword filter (e.g. 'python', 'finance', 'policy').",
+                "description": "Optional tag filter. Omit unless the user explicitly requested filtering by a tag.",
             },
         },
         "required": ["query"],
@@ -274,16 +275,28 @@ class ChatService:
                         full_text += chunk.text_delta
                         yield SseEvent(event="delta", data={"text": chunk.text_delta})
 
-            # Branch B: Tool-calling RAG flow
+            # Branch B: Optional tool-calling RAG flow (never force tool calls on casual/untagged turns)
             else:
+                has_workspace_docs = True
+                ws_id = getattr(client, "workspace_id", None)
+                if ws_id and not pinned_document_ids and not dashboard_id:
+                    try:
+                        with self.db_session_factory() as session:
+                            has_workspace_docs = len(session.documents.list_by_workspace(str(ws_id))) > 0
+                    except Exception:
+                        has_workspace_docs = True
+
+                active_tools = [SEARCH_TOOL] if (has_workspace_docs or pinned_document_ids or dashboard_id) else ()
+
                 logger.info(
-                    "Calling LLM with %d messages. Provider=%s model=%s (RAG enabled)",
+                    "Calling LLM with %d messages. Provider=%s model=%s (RAG tools=%s)",
                     len(llm_messages),
                     llm.provider_name,
                     llm.model,
+                    bool(active_tools),
                 )
 
-                # Phase 1: First call (forces tool use)
+                # Phase 1: First call (let the model decide automatically whether search is needed)
                 tool_call_id: str | None = None
                 tool_call_name: str | None = None
                 tool_call_args = ""
@@ -291,8 +304,8 @@ class ChatService:
 
                 async for chunk in llm.stream_chat(
                     llm_messages,
-                    tools=[SEARCH_TOOL],
-                    force_tool="retrieve_documents",
+                    tools=active_tools,
+                    force_tool=None,
                     log_context={
                         "service": "chat_rag",
                         "thread_id": str(thread_id),
@@ -350,7 +363,8 @@ class ChatService:
                     )
 
                     if query:
-                        results = self._retrieval_service.retrieve_context(
+                        results = await asyncio.to_thread(
+                            self._retrieval_service.retrieve_context,
                             client,
                             query,
                             limit=5,

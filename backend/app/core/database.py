@@ -29,10 +29,20 @@ def get_db_path() -> str:
 _pg_pool = None
 
 
+def _check_pg_conn(conn) -> None:
+    """Fast local liveness check without an extra WAN round-trip per checkout."""
+    if getattr(conn, "closed", False) or getattr(conn, "broken", False):
+        import psycopg
+        raise psycopg.OperationalError("PostgreSQL connection is closed or broken")
+
+
 def _reset_pg_conn(conn) -> None:
-    """Ensure pooled connections are returned in a clean IDLE state."""
+    """Ensure pooled connections are returned in IDLE state without redundant round-trips."""
     try:
-        if not conn.closed and not conn.autocommit:
+        if conn.closed or conn.autocommit:
+            return
+        from psycopg.pq import TransactionStatus
+        if conn.info.transaction_status != TransactionStatus.IDLE:
             conn.rollback()
     except Exception:
         pass
@@ -56,12 +66,12 @@ def get_postgres_pool():
         logger.info("Initializing PostgreSQL Connection Pool in database.py...")
         _pg_pool = ConnectionPool(
             conninfo=settings.DATABASE_URL,
-            min_size=1,
+            min_size=2,
             max_size=20,
             open=True,
             max_lifetime=300.0,
-            max_idle=60.0,
-            check=ConnectionPool.check_connection,
+            max_idle=45.0,
+            check=_check_pg_conn,
             reset=_reset_pg_conn,
             kwargs={
                 "row_factory": dict_row,

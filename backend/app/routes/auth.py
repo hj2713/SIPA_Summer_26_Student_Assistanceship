@@ -309,30 +309,32 @@ def get_current_user_profile(
     request: Request,
 ):
     """Retrieve full account details for the authenticated user."""
-    with get_db_session() as session:
-        row = session.users.get_by_id(current_user.id)
-        if not row:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    row = getattr(request.state, "_auth_user_row", None)
+    if not row:
+        with get_db_session() as session:
+            row = session.users.get_by_id(current_user.id)
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
         
-        email = row["email"]
-        name = email.split("@")[0].replace(".", " ").title()
-        pwd_hash = str(row.get("password_hash") or "")
+    email = row["email"]
+    name = email.split("@")[0].replace(".", " ").title()
+    pwd_hash = str(row.get("password_hash") or "")
 
-        has_password = _has_real_password(pwd_hash)
-        auth_method = "password" if has_password else "google"
-        created_at_val = str(row.get("created_at") or "")
+    has_password = _has_real_password(pwd_hash)
+    auth_method = "password" if has_password else "google"
+    created_at_val = str(row.get("created_at") or "")
 
-        return AccountProfileResponse(
-            id=row["id"],
-            email=email,
-            name=name,
-            is_admin=bool(row.get("is_admin", 0)),
-            can_add=bool(row.get("can_add", 0)),
-            can_delete=bool(row.get("can_delete", 0)),
-            has_password=has_password,
-            auth_method=auth_method,
-            created_at=created_at_val,
-        )
+    return AccountProfileResponse(
+        id=row["id"],
+        email=email,
+        name=name,
+        is_admin=bool(row.get("is_admin", 0)),
+        can_add=bool(row.get("can_add", 0)),
+        can_delete=bool(row.get("can_delete", 0)),
+        has_password=has_password,
+        auth_method=auth_method,
+        created_at=created_at_val,
+    )
 
 
 @router.put("/account", response_model=AccountUpdateResponse)

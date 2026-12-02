@@ -22,6 +22,7 @@ _bearer = HTTPBearer(auto_error=True)
 
 def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+    request: Request = None,
 ) -> CurrentUser:
     """Verify the JWT and return the authenticated user.
 
@@ -74,6 +75,8 @@ def get_current_user(
                 email = row.get("email") or payload.get("email")
 
         set_current_user_id(user_id)
+        if request is not None and row:
+            request.state._auth_user_row = dict(row)
         return CurrentUser(
             id=user_id,
             email=email or payload.get("email"),
@@ -162,10 +165,8 @@ def resolve_user_workspace_id(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"You are not a member of workspace '{candidate}'.",
                 )
-            ws_row = session.workspaces.get_by_id(candidate)
-            resolved = ws_row["id"] if ws_row else candidate
-            set_active_workspace(resolved)
-            return resolved
+            set_active_workspace(candidate)
+            return candidate
 
         # No workspace_id supplied: fall back to the caller's own active workspace
         member_rows = session.workspaces.list_for_user(user_email)

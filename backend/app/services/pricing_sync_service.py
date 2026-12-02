@@ -6,6 +6,7 @@ Manages:
 3. Prompt Caching Discount Calculations.
 4. Real-time OpenRouter Generation Cost Reconciliation.
 """
+import asyncio
 import os
 import logging
 import datetime
@@ -32,9 +33,9 @@ def seed_default_model_pricing() -> int:
     try:
         with get_db_conn() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT COUNT(*) FROM model_pricing;")
+            cursor.execute("SELECT COUNT(*) AS cnt FROM model_pricing;")
             row = cursor.fetchone()
-            count = row[0] if row else 0
+            count = (row.get("cnt", 0) if isinstance(row, dict) else row[0]) if row else 0
             if count > 0:
                 return 0
 
@@ -66,28 +67,10 @@ def seed_default_model_pricing() -> int:
     return seeded
 
 
-async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
-    """Fetch community-maintained LiteLLM model pricing JSON and update DB.
-
-    Strictly checks for price differences: only updates if prices actually changed.
-    """
-    if os.environ.get("TEST_MODE") == "1" and not force:
-        return {"status": "skipped_test_mode", "updated": 0, "inserted": 0, "unchanged": 0}
-
-    logger.info("Starting LiteLLM model pricing sync from %s", LITELLM_PRICING_URL)
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(LITELLM_PRICING_URL)
-            if resp.status_code != 200:
-                logger.error("Failed to fetch LiteLLM pricing: HTTP %s", resp.status_code)
-                return {"error": f"HTTP {resp.status_code}", "updated": 0, "inserted": 0}
-            data: dict[str, Any] = resp.json()
-    except Exception as exc:
-        logger.error("Network error fetching LiteLLM model pricing: %s", exc)
-        return {"error": str(exc), "updated": 0, "inserted": 0}
-
-    inserted = 0
-    updated = 0
+def _apply_litellm_pricing_sync_db(data: dict[str, Any]) -> Dict[str, Any]:
+    """Run LiteLLM pricing diff & batched upsert synchronously in a worker thread."""
+    updates_batch: list[tuple[float, float, float, str]] = []
+    inserts_batch: list[tuple[str, str, float, float, float]] = []
     unchanged = 0
 
     try:
@@ -95,7 +78,6 @@ async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
             cursor = conn.cursor()
             placeholder = "%s" if settings.DB_PROVIDER == "postgres" else "?"
 
-            # Fetch existing prices into a map
             cursor.execute("SELECT model_id, input_cost_per_million, output_cost_per_million, cache_read_input_cost_per_million FROM model_pricing;")
             existing_rows = cursor.fetchall()
             existing_map: dict[str, Tuple[float, float, float]] = {}
@@ -120,7 +102,6 @@ async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
                     continue
 
                 litellm_prov = str(meta.get("litellm_provider", "")).lower()
-                # Clean model name (strip litellm provider prefixes like "openai/gpt-4o")
                 clean_name = raw_model_name.lower()
                 if "/" in clean_name:
                     clean_name = clean_name.split("/")[-1]
@@ -139,7 +120,6 @@ async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
                 else:
                     new_cache_cost_per_million = round(new_input_cost_per_million * 0.25, 4)
 
-                # Determine provider
                 provider = "google" if "gemini" in clean_name else (
                     "anthropic" if "claude" in clean_name else (
                         "openai" if ("gpt" in clean_name or clean_name.startswith("o1") or clean_name.startswith("o3") or clean_name.startswith("o4")) else (
@@ -150,54 +130,53 @@ async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
 
                 if clean_name in existing_map:
                     cur_in, cur_out, cur_cache = existing_map[clean_name]
-                    # Check if prices actually changed (delta tolerance 0.0001)
                     if (
                         abs(cur_in - new_input_cost_per_million) > 1e-4
                         or abs(cur_out - new_output_cost_per_million) > 1e-4
                         or abs(cur_cache - new_cache_cost_per_million) > 1e-4
                     ):
-                        # ONLY update if prices changed
-                        cursor.execute(
-                            f"""
-                            UPDATE model_pricing
-                            SET input_cost_per_million = {placeholder},
-                                output_cost_per_million = {placeholder},
-                                cache_read_input_cost_per_million = {placeholder},
-                                source = 'litellm',
-                                updated_at = {'CURRENT_TIMESTAMP' if settings.DB_PROVIDER == 'postgres' else "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"}
-                            WHERE LOWER(model_id) = {placeholder};
-                            """,
-                            (new_input_cost_per_million, new_output_cost_per_million, new_cache_cost_per_million, clean_name),
-                        )
-                        updated += 1
+                        updates_batch.append((new_input_cost_per_million, new_output_cost_per_million, new_cache_cost_per_million, clean_name))
                         existing_map[clean_name] = (new_input_cost_per_million, new_output_cost_per_million, new_cache_cost_per_million)
                     else:
                         unchanged += 1
                 else:
-                    # New model entry
-                    insert_sql = f"""
-                        INSERT INTO model_pricing (
-                            model_id, provider, input_cost_per_million, output_cost_per_million, cache_read_input_cost_per_million, source
-                        ) VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, 'litellm')
-                    """
-                    if settings.DB_PROVIDER == "postgres":
-                        insert_sql += " ON CONFLICT (model_id) DO NOTHING;"
-                    else:
-                        insert_sql = insert_sql.replace("INSERT INTO", "INSERT OR IGNORE INTO")
-
-                    cursor.execute(
-                        insert_sql,
-                        (clean_name, provider, new_input_cost_per_million, new_output_cost_per_million, new_cache_cost_per_million),
-                    )
-                    inserted += 1
+                    inserts_batch.append((clean_name, provider, new_input_cost_per_million, new_output_cost_per_million, new_cache_cost_per_million))
                     existing_map[clean_name] = (new_input_cost_per_million, new_output_cost_per_million, new_cache_cost_per_million)
+
+            if updates_batch:
+                ts_expr = "CURRENT_TIMESTAMP" if settings.DB_PROVIDER == "postgres" else "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+                cursor.executemany(
+                    f"""
+                    UPDATE model_pricing
+                    SET input_cost_per_million = {placeholder},
+                        output_cost_per_million = {placeholder},
+                        cache_read_input_cost_per_million = {placeholder},
+                        source = 'litellm',
+                        updated_at = {ts_expr}
+                    WHERE LOWER(model_id) = {placeholder};
+                    """,
+                    updates_batch,
+                )
+
+            if inserts_batch:
+                insert_sql = f"""
+                    INSERT INTO model_pricing (
+                        model_id, provider, input_cost_per_million, output_cost_per_million, cache_read_input_cost_per_million, source
+                    ) VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, 'litellm')
+                """
+                if settings.DB_PROVIDER == "postgres":
+                    insert_sql += " ON CONFLICT (model_id) DO NOTHING;"
+                else:
+                    insert_sql = insert_sql.replace("INSERT INTO", "INSERT OR IGNORE INTO")
+                cursor.executemany(insert_sql, inserts_batch)
 
             conn.commit()
 
-            # Flush in-memory pricing cache so new rates take effect immediately
             from app.llm.registry import invalidate_pricing_cache
             invalidate_pricing_cache()
 
+            updated = len(updates_batch)
+            inserted = len(inserts_batch)
             logger.info("LiteLLM pricing sync completed: %d updated, %d inserted, %d unchanged.", updated, inserted, unchanged)
             return {
                 "status": "success",
@@ -209,43 +188,61 @@ async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
 
     except Exception as exc:
         logger.error("Error committing LiteLLM model prices to DB: %s", exc)
-        return {"error": str(exc), "updated": updated, "inserted": inserted}
+        return {"error": str(exc), "updated": len(updates_batch), "inserted": len(inserts_batch)}
+
+
+def _check_weekly_sync_needed_sync() -> Tuple[bool, Optional[Any]]:
+    with get_db_conn() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT MAX(updated_at) FROM model_pricing WHERE source = 'litellm';")
+        row = cursor.fetchone()
+        last_sync_str = (row[0] if isinstance(row, (list, tuple)) else next(iter(row.values()))) if row else None
+
+        if not last_sync_str:
+            return True, None
+        try:
+            cleaned = str(last_sync_str).replace("Z", "+00:00")
+            last_sync = datetime.datetime.fromisoformat(cleaned)
+            if last_sync.tzinfo is None:
+                last_sync = last_sync.replace(tzinfo=datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            return (now - last_sync).total_seconds() > (7 * 86400), last_sync_str
+        except Exception:
+            return True, last_sync_str
+
+
+async def sync_litellm_model_pricing(force: bool = False) -> Dict[str, Any]:
+    """Fetch community-maintained LiteLLM model pricing JSON and update DB off the event loop."""
+    if os.environ.get("TEST_MODE") == "1" and not force:
+        return {"status": "skipped_test_mode", "updated": 0, "inserted": 0, "unchanged": 0}
+
+    logger.info("Starting LiteLLM model pricing sync from %s", LITELLM_PRICING_URL)
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(LITELLM_PRICING_URL)
+            if resp.status_code != 200:
+                logger.error("Failed to fetch LiteLLM pricing: HTTP %s", resp.status_code)
+                return {"error": f"HTTP {resp.status_code}", "updated": 0, "inserted": 0}
+            data: dict[str, Any] = resp.json()
+    except Exception as exc:
+        logger.error("Network error fetching LiteLLM model pricing: %s", exc)
+        return {"error": str(exc), "updated": 0, "inserted": 0}
+
+    return await asyncio.to_thread(_apply_litellm_pricing_sync_db, data)
 
 
 async def check_and_run_weekly_sync() -> Optional[Dict[str, Any]]:
-    """Check if last pricing sync was > 7 days ago. If so, runs the sync job."""
+    """Check if last pricing sync was > 7 days ago. If so, runs the sync job off the event loop."""
     if os.environ.get("TEST_MODE") == "1":
         return None
 
     try:
-        with get_db_conn() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT MAX(updated_at) FROM model_pricing WHERE source = 'litellm';")
-            row = cursor.fetchone()
-            last_sync_str = row[0] if row else None
-
-            needs_sync = False
-            if not last_sync_str:
-                needs_sync = True
-            else:
-                try:
-                    # Parse timestamp
-                    cleaned = str(last_sync_str).replace("Z", "+00:00")
-                    last_sync = datetime.datetime.fromisoformat(cleaned)
-                    if last_sync.tzinfo is None:
-                        last_sync = last_sync.replace(tzinfo=datetime.timezone.utc)
-                    now = datetime.datetime.now(datetime.timezone.utc)
-                    if (now - last_sync).total_seconds() > (7 * 86400):  # 7 days
-                        needs_sync = True
-                except Exception:
-                    needs_sync = True
-
-            if needs_sync:
-                logger.info("Model pricing is missing or older than 7 days. Running scheduled weekly sync...")
-                return await sync_litellm_model_pricing()
-            else:
-                logger.info("Model pricing is up to date (last sync: %s).", last_sync_str)
-                return None
+        needs_sync, last_sync_str = await asyncio.to_thread(_check_weekly_sync_needed_sync)
+        if needs_sync:
+            logger.info("Model pricing is missing or older than 7 days. Running scheduled weekly sync...")
+            return await sync_litellm_model_pricing()
+        logger.info("Model pricing is up to date (last sync: %s).", last_sync_str)
+        return None
     except Exception as e:
         logger.warning("Error checking weekly pricing sync status: %s", e)
         return None

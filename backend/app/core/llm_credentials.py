@@ -361,27 +361,34 @@ def get_user_llm_credentials_summary(user_id: str) -> LLMCredentialsResponse:
     from app.repositories import get_db_session
     with get_db_session() as session:
         user_row = session.users.get_by_id(user_id)
+        if not user_row:
+            return LLMCredentialsResponse()
 
-    if not user_row:
-        return LLMCredentialsResponse()
+        # Active provider details
+        active_provider = user_row.get("llm_provider") or settings.LLM_PROVIDER or "gemini"
+        active_provider = active_provider if active_provider in SUPPORTED_LLM_PROVIDERS else "gemini"
 
-    if user_row.get("llm_api_key_encrypted"):
+        # Fetch all saved keys from user_llm_credentials using the same connection
+        rows = []
+        if hasattr(session, "conn") and session.conn:
+            cursor = session.conn.cursor()
+            cursor.execute(
+                _query("SELECT provider, model, base_url, api_key_encrypted FROM user_llm_credentials WHERE user_id = ?"),
+                (user_id,)
+            )
+            rows = cursor.fetchall()
+
+    if not rows and user_row.get("llm_api_key_encrypted"):
         _migrate_legacy_credentials(user_id)
+        with get_db_conn() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                _query("SELECT provider, model, base_url, api_key_encrypted FROM user_llm_credentials WHERE user_id = ?"),
+                (user_id,)
+            )
+            rows = cursor.fetchall()
 
-    # Active provider details
-    active_provider = user_row.get("llm_provider") or settings.LLM_PROVIDER or "gemini"
-    active_provider = active_provider if active_provider in SUPPORTED_LLM_PROVIDERS else "gemini"
-
-    # Fetch all saved keys from user_llm_credentials
     saved_keys = []
-    from app.core.database import get_db_conn
-    with get_db_conn() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            _query("SELECT provider, model, base_url, api_key_encrypted FROM user_llm_credentials WHERE user_id = ?"),
-            (user_id,)
-        )
-        rows = cursor.fetchall()
 
     for r in rows:
         if isinstance(r, dict):

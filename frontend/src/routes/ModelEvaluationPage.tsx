@@ -1591,7 +1591,7 @@ export function ModelEvaluationPage() {
   );
 
   return (
-    <div className="workspace-layout flex h-screen w-screen overflow-hidden bg-[#F7F3EE] text-stone-900 animate-fade-in">
+    <div className="workspace-layout flex h-screen w-screen overflow-hidden bg-background text-foreground animate-fade-in">
       <WorkspaceNavigation />
 
       {/* Main Container */}
@@ -1601,18 +1601,18 @@ export function ModelEvaluationPage() {
         {campaign ? (
           <div className="flex flex-col h-full overflow-hidden">
             {/* Header Detail Dashboard */}
-            <div className="border-b border-stone-200 bg-white px-8 py-5 flex items-center justify-between z-10 shadow-sm">
+            <div className="border-b border-border bg-card px-8 py-5 flex items-center justify-between z-10 shadow-sm">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => navigate("/campaigns")} className="text-xs h-6 px-1.5 gap-1 text-stone-500 hover:text-[#0B3B36]">
+                  <Button variant="ghost" size="sm" onClick={() => navigate("/campaigns")} className="text-xs h-6 px-1.5 gap-1 text-muted-foreground hover:text-primary">
                     &larr; Campaigns
                   </Button>
-                  <span className="text-[10px] uppercase font-extrabold tracking-widest text-[#0B3B36] bg-[#0B3B36]/10 px-2.5 py-0.5 rounded-full">
+                  <span className="text-[10px] uppercase font-extrabold tracking-widest text-primary bg-primary/10 px-2.5 py-0.5 rounded-full">
                     Model Evaluation Run
                   </span>
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight text-stone-900">{campaign.name}</h1>
-                <p className="text-xs text-stone-500 line-clamp-1">{campaign.description}</p>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">{campaign.name}</h1>
+                <p className="text-xs text-muted-foreground line-clamp-1">{campaign.description}</p>
               </div>
 
               <div className="flex items-center gap-3">
@@ -1785,13 +1785,13 @@ export function ModelEvaluationPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2 text-[11px]">
-                      <span className="rounded-full border border-emerald-200 bg-white/90 px-3 py-1 font-semibold text-emerald-700">
+                      <span className="rounded-full border border-emerald-200 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
                         Identifier: {benchmarkIdentifierHeader}
                       </span>
-                      <span className="rounded-full border border-emerald-200 bg-white/90 px-3 py-1 font-semibold text-emerald-700">
+                      <span className="rounded-full border border-emerald-200 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
                         Mapped columns: {benchmarkMappings.filter((mapping) => mapping.targetKeys.length > 0).length}
                       </span>
-                      <span className="rounded-full border border-emerald-200 bg-white/90 px-3 py-1 font-semibold text-emerald-700">
+                      <span className="rounded-full border border-emerald-200 bg-card/90 px-3 py-1 font-semibold text-emerald-700">
                         Unmatched files: {benchmarkCoverage.unmatchedDocuments}
                       </span>
                     </div>
@@ -3012,7 +3012,7 @@ export function ModelEvaluationPage() {
                   <div className="text-[11px] font-bold uppercase tracking-wide text-violet-700">Detected workflow strategies</div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {workflowStrategies.map((strategy) => (
-                      <span key={strategy.id} className="rounded-full border border-violet-200 bg-white/90 px-3 py-1 text-[11px] font-semibold text-violet-700">
+                      <span key={strategy.id} className="rounded-full border border-violet-200 bg-card/90 px-3 py-1 text-[11px] font-semibold text-violet-700">
                         {strategy.label} {"->"} {strategy.rankKey}
                       </span>
                     ))}

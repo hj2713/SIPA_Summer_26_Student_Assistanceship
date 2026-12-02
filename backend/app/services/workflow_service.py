@@ -181,19 +181,26 @@ class WorkflowService:
                 except Exception:
                     pass
 
+            existing_ws_rows = session.workflow_templates.list_by_workspace(target_ws)
+            by_slug = {r["slug"]: r for r in existing_ws_rows}
+            by_id = {r["id"]: r for r in existing_ws_rows}
+            legacy_global_rows = None
+
             for seed in seeds:
                 seed_id = seed.get("id")
                 seed_definition = self._normalize_definition(seed["definition"]).model_dump()
                 seed_definition.setdefault("metadata", {})["seed_version"] = seed["seed_version"]
 
-                # 1. Check if row already exists in target_ws with this slug
-                existing_in_ws = session.workflow_templates.get_by_slug(target_ws, seed["slug"])
-                
-                # 2. Check if row exists by fixed seed ID
-                existing_by_id = session.workflow_templates.get_by_id(seed_id) if seed_id else None
+                existing_in_ws = by_slug.get(seed["slug"])
+                existing_by_id = by_id.get(seed_id) if seed_id else None
+                if not existing_by_id and seed_id and not existing_in_ws:
+                    existing_by_id = session.workflow_templates.get_by_id(seed_id)
 
-                # 3. Check legacy "GLOBAL" workspace
-                legacy_global = session.workflow_templates.get_by_slug("GLOBAL", seed["slug"]) if not existing_in_ws else None
+                legacy_global = None
+                if not existing_in_ws and not existing_by_id:
+                    if legacy_global_rows is None:
+                        legacy_global_rows = {r["slug"]: r for r in session.workflow_templates.list_by_workspace("GLOBAL")}
+                    legacy_global = legacy_global_rows.get(seed["slug"])
 
                 target_row = existing_in_ws or existing_by_id or legacy_global
 
